@@ -1,0 +1,36 @@
+# Nim build artifacts
+nimcache/
+*.o
+*.a
+*.so
+*.dll
+*.exe
+
+# Compiled binaries
+nimbase
+src/nimbase
+tools/mkdemo
+
+# Nim package
+*.nimble.lock
+nimble.lock
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Temp / test files
+*.tmp
+*.bak
+*.log
+
+# SQLite databases (keep examples/ but ignore others at root)
+*.sqlite
+!examples/*.sqlite
+
+# Environment
+.env

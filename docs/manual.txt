@@ -1,0 +1,1206 @@
+================================================================================
+  NIMBASE  —  xBASE SCRIPTING FOR LINUX  —  REFERENCE MANUAL  v0.1
+================================================================================
+
+  Write .prg files. Open tables. Build full-screen forms. Browse records.
+  No cloud. No ORM. No .dbf files. SQLite underneath. Runs in your terminal.
+
+  NimBase is a procedural scripting language in the xBase tradition.
+  It is not a compatibility layer — it is its own tool, inspired by the
+  productivity model of classic xBase environments and built for Linux hobbyists.
+
+--------------------------------------------------------------------------------
+TABLE OF CONTENTS
+--------------------------------------------------------------------------------
+
+  1.  Getting Started
+  2.  Command-Line Usage
+  3.  Interactive REPL (dot-command prompt)
+  4.  Language Overview
+  5.  Statements — Control Flow
+  6.  Statements — Variables & Assignment
+  7.  Statements — Screen & I/O
+  8.  Statements — Database
+  9.  Statements — File & Misc
+  10. SET Commands
+  11. Built-in Functions — String
+  12. Built-in Functions — Numeric & Math
+  13. Built-in Functions — Date
+  14. Built-in Functions — Array
+  15. Built-in Functions — Logic & Type
+  16. Built-in Functions — File I/O
+  17. Built-in Functions — Database
+  18. Built-in Functions — System / TUI
+  19. Built-in Functions — Memo
+  20. Operators
+  21. Picture Masks
+  22. TBROWSE Widget
+  23. Memo Fields
+  24. Error Handling (BEGIN SEQUENCE)
+  25. Codeblocks
+  26. Database File Format
+  27. Examples
+
+================================================================================
+1. GETTING STARTED
+================================================================================
+
+Build from source:
+
+    cd NimBase
+    nim c -o:nimbase src/nimbase.nim        # or: make
+
+Run a program:
+
+    ./nimbase myprogram.prg
+
+Interactive REPL:
+
+    ./nimbase
+
+Set a data directory:
+
+    ./nimbase -d /path/to/data myprogram.prg
+
+================================================================================
+2. COMMAND-LINE USAGE
+================================================================================
+
+    nimbase [options] [file.prg [arg1 arg2 ...]]
+
+Options:
+    -d, --dir <path>    Set default data directory (where .sqlite files live)
+    -h, --help          Show help
+    -v, --version       Show version
+
+Arguments after file.prg are accessible via PCOUNT() and PARAM(n).
+
+Without a .prg file, starts the interactive dot-command REPL.
+
+================================================================================
+3. INTERACTIVE REPL (DOT-COMMAND PROMPT)
+================================================================================
+
+NimBase starts a REPL when invoked without a .prg file.
+Type any statement or expression directly at the prompt.  Special dot commands:
+
+    .use <table>        Open a table
+    .list               List all records
+    .display            Display current record
+    .close              Close current table
+    .quit / .exit       Exit NimBase
+    .help               Show REPL help
+
+Any statement or expression is executed immediately.
+Multi-line programs can be pasted in one block.
+
+================================================================================
+4. LANGUAGE OVERVIEW
+================================================================================
+
+NimBase syntax at a glance:
+
+  - Case-insensitive keywords and identifiers
+  - Line comments:  * ...   // ...   && ...   NOTE ...
+  - Block comments: /* ... */
+  - Line continuation: semicolon at end of line  ;
+  - String delimiters: "..."  '...'  `...`
+  - Date literals: {YYYY/MM/DD}  or  CTOD("DD/MM/YYYY")
+  - Array literals: {val1, val2, ...}
+  - Codeblock literals: {|param1,param2| expr}
+  - NIL literal
+  - Boolean literals: .T. .TRUE. .F. .FALSE.
+  - Macro expansion: &varName  (evaluates variable as an expression)
+
+Data types:
+    Character   C   string of any length
+    Numeric     N   integer or floating-point number
+    Date        D   date value (DateTime internally)
+    Logical     L   .T. or .F.
+    Memo        M   long text stored in database
+    Array           dynamic array (Clipper-style, 1-based index)
+    NIL             null / undefined value
+    Codeblock       {|params| expr}
+
+Scoping:
+    LOCAL       visible only in current procedure/function
+    PRIVATE     visible in current + called procedures (dynamic scope)
+    PUBLIC      global
+    STATIC      file-level, retains value between calls
+
+================================================================================
+5. STATEMENTS — CONTROL FLOW
+================================================================================
+
+---- IF / ELSEIF / ELSE / ENDIF ----
+
+    IF condition
+      statements
+    ELSEIF condition
+      statements
+    ELSE
+      statements
+    ENDIF
+
+---- DO WHILE / ENDDO ----
+
+    DO WHILE condition
+      statements
+      EXIT    // leave loop
+      LOOP    // next iteration
+    ENDDO
+
+---- FOR / NEXT ----
+
+    FOR var := fromExpr TO toExpr [STEP stepExpr]
+      statements
+    NEXT
+
+---- DO CASE / ENDCASE ----
+
+    DO CASE
+      CASE condition
+        statements
+      CASE condition
+        statements
+      OTHERWISE
+        statements
+    ENDCASE
+
+---- RETURN ----
+
+    RETURN [expr]       // return value from function; exit procedure
+
+---- EXIT / LOOP ----
+
+    EXIT    // break out of DO WHILE or FOR loop
+    LOOP    // jump to top of loop
+
+---- QUIT / CANCEL ----
+
+    QUIT    // exit NimBase immediately
+
+---- DO (call procedure or external file) ----
+
+    DO procedureName [WITH arg1, arg2, ...]
+    DO filename.prg   // run an external .prg file
+
+---- BEGIN SEQUENCE (error handling) ----
+
+    BEGIN SEQUENCE
+      statements
+    RECOVER [USING errVar]
+      error-handler statements
+    END [SEQUENCE]
+
+If an error occurs inside BEGIN SEQUENCE, execution jumps to RECOVER.
+errVar receives the error message string.
+
+---- PROCEDURE / FUNCTION definitions ----
+
+    PROCEDURE name [( params )]
+      statements
+    RETURN
+
+    FUNCTION name [( params )]
+      statements
+    RETURN value
+
+Parameters are declared with PARAMETERS statement or in parentheses.
+Functions return a value with RETURN expr.
+
+    PARAMETERS p1, p2, p3    // explicit parameter declaration
+
+    STATIC FUNCTION name(params)  // file-local function
+
+================================================================================
+6. STATEMENTS — VARIABLES & ASSIGNMENT
+================================================================================
+
+    LOCAL   var1 [= expr], var2 [= expr], ...
+    PRIVATE var1 [= expr], var2 [= expr], ...
+    PUBLIC  var1 [= expr], var2 [= expr], ...
+    STATIC  var1 [= expr], var2 [= expr], ...
+
+    var := expr             // assignment (recommended)
+    var  = expr             // also assignment when not comparison context
+    STORE expr TO var       // old xBase style
+
+    DIMENSION arr[n]        // create array of n elements
+    DECLARE   arr[n]        // alias for DIMENSION
+
+    DEFAULT var1 TO val1 [, var2 TO val2 ...]
+        // Assigns val to var ONLY if var is currently NIL.
+        // Useful at start of procedures to set parameter defaults.
+        // Example:  DEFAULT nChoice TO 0, cName TO "Unknown"
+
+    RELEASE var1, var2 ...  // free variables
+    RELEASE ALL [LIKE pat | EXCEPT pat]
+
+    CLEAR MEMORY            // release all private/public variables
+    CLEAR ALL               // alias for CLEAR MEMORY
+
+================================================================================
+7. STATEMENTS — SCREEN & I/O
+================================================================================
+
+---- CLEAR SCREEN ----
+
+    CLEAR [SCREEN]
+    CLS
+
+---- @ ROW, COL SAY ----
+
+    @ row, col SAY expr [PICTURE mask] [COLOR colorStr]
+
+    Displays expr at row,col.  PICTURE applies formatting (see section 21).
+    Row/col are 0-based.
+
+---- @ ROW, COL GET ----
+
+    @ row, col GET var [PICTURE mask] [VALID expr] [WHEN expr] [COLOR colorStr]
+
+    Registers an input field.  Activated by READ.
+    VALID expr:  evaluated when leaving field; if .F., cursor stays.
+    WHEN  expr:  evaluated when entering field; if .F., field is skipped.
+
+---- @ ROW, COL SAY expr GET var ----
+
+    Combined form.  SAY text is displayed, GET follows immediately after.
+
+---- READ ----
+
+    READ
+
+    Activates all pending GET fields as an edit form.
+    Keys: Tab / ShiftTab = move between fields
+          Enter = accept all fields
+          Esc   = cancel (no changes saved)
+    UPDATED() returns .T. after READ if any field was modified.
+
+---- CLEAR GETS ----
+
+    CLEAR GETS      // discard pending GET list without reading
+
+---- @ ROW1, COL1 TO ROW2, COL2 ----
+
+    @ r1, c1 TO r2, c2 [DOUBLE]
+
+    Draws a box.  DOUBLE uses double-line characters.
+
+---- WAIT ----
+
+    WAIT [message] [TO varName]
+
+    Displays message and waits for a keypress.
+    Stores key character in varName if TO is given.
+
+---- ACCEPT ----
+
+    ACCEPT message TO varName
+
+    Displays message and reads a line of input into varName.
+
+---- INPUT ----
+
+    INPUT message TO varName
+
+    Like ACCEPT but evaluates the input as an expression (number, etc.).
+
+---- ? / QOUT ----
+
+    ? expr, expr, ...     // print with newline
+    ?? expr, expr, ...    // print without newline (continues on same line)
+
+---- DISPOUT ----
+
+    DISPOUT(text [, colorStr])    // display at current cursor position
+
+---- SCROLL ----
+
+    SCROLL r1, c1, r2, c2, lines    // scroll a screen region up N lines
+
+---- SETPOS / SET CURSOR ----
+
+    SETPOS(row, col)       // move cursor
+    SET CURSOR ON | OFF    // show/hide cursor
+
+================================================================================
+8. STATEMENTS — DATABASE
+================================================================================
+
+All database operations work on the current work area (area 1 by default).
+NimBase stores tables as individual SQLite files (.sqlite).
+
+---- USE ----
+
+    USE tableName [ALIAS alias] [EXCLUSIVE]
+
+    Opens tableName.sqlite from the data directory.
+    EXCLUSIVE is accepted but currently treated as normal open.
+
+---- CLOSE ----
+
+    CLOSE [DATABASES | ALL]
+    CLOSE alias
+
+    Closes the current (or all) work area(s).
+
+---- SELECT ----
+
+    SELECT areaNumber | alias
+
+    Switches the current work area (1-based, or alias name).
+
+---- APPEND BLANK ----
+
+    APPEND BLANK
+
+    Adds a new empty record to the table.
+
+---- REPLACE ----
+
+    REPLACE field1 WITH expr1 [, field2 WITH expr2 ...]
+    REPLACE field WITH expr FOR condition
+
+    Updates field(s) in the current (or matching) record(s).
+    FOR condition applies the replace to all matching records.
+
+---- DELETE / RECALL ----
+
+    DELETE [FOR condition]
+    RECALL [FOR condition]
+
+    Marks/unmarks records for deletion.
+    Deleted records are hidden when SET DELETED ON.
+
+---- PACK ----
+
+    PACK
+
+    Permanently removes all deleted records from the table.
+
+---- ZAP ----
+
+    ZAP
+
+    Removes ALL records from the table (cannot be undone).
+
+---- GO / GOTO ----
+
+    GO TOP
+    GO BOTTOM
+    GO n            // go to record number n (1-based)
+    GOTO n
+
+---- SKIP ----
+
+    SKIP [n]        // skip n records forward (default 1); negative = backward
+
+---- SEEK ----
+
+    SEEK expr [SOFTSEEK]
+
+    Positions to the record where the active index matches expr.
+    SOFTSEEK positions near the key if not found.
+
+---- LOCATE ----
+
+    LOCATE FOR condition [WHILE cond] [NEXT n] [REST]
+
+    Scans for the first record matching condition.
+    REST: start from current position instead of top.
+
+---- CONTINUE ----
+
+    CONTINUE
+
+    Resumes the last LOCATE scan from where it left off.
+
+---- INDEX ON ----
+
+    INDEX ON expr TO indexName [UNIQUE]
+
+    Creates an index on expr for the current table.
+    NimBase stores indexes in the SQLite table itself.
+
+---- REINDEX ----
+
+    REINDEX
+
+    Rebuilds all indexes for the current table.
+
+---- COPY TO ----
+
+    COPY TO file [FIELDS f1,f2,...] [FOR condition]
+                 [DELIMITED [WITH delimiter]]
+                 [SDF]
+
+    Copies records to another file.
+    Without format flag: copies to a new SQLite file.
+    DELIMITED: writes CSV (quoted fields, comma-separated by default).
+    SDF:       writes fixed-width plain text.
+
+---- COPY STRUCTURE TO ----
+
+    COPY STRUCTURE TO file
+
+    Creates a new empty table with the same field definitions.
+
+---- APPEND FROM ----
+
+    APPEND FROM file [FOR condition]
+
+    Appends records from another SQLite file.
+
+---- SORT TO ----
+
+    SORT TO file ON field1, field2 [FOR condition]
+
+    Copies records sorted by the given fields.
+
+---- COUNT TO ----
+
+    COUNT TO var [FOR condition]
+
+    Counts records (optionally filtered) into var.
+
+---- SUM ----
+
+    SUM expr TO var [FOR condition]
+
+    Sums a numeric field (optionally filtered) into var.
+
+---- AVERAGE ----
+
+    AVERAGE expr TO var [FOR condition]
+
+    Computes the arithmetic mean of expr (optionally filtered) into var.
+
+---- LIST / DISPLAY ----
+
+    LIST   [fields] [FOR cond] [WHILE cond] [NEXT n] [REST] [OFF]
+    DISPLAY [fields] [FOR cond] [WHILE cond] [NEXT n] [REST] [OFF]
+
+    Displays records.  OFF suppresses the record-number prefix.
+    DISPLAY shows only the current record without arguments.
+
+---- TOTAL ON ----
+
+    TOTAL ON keyField TO file [FIELDS f1,f2,...] [FOR condition]
+
+---- CREATE / MODIFY STRUCTURE ----
+
+    CREATE tableName
+    MODIFY STRUCTURE
+
+    Opens the interactive structure editor.
+    Columns: Field Name | Type (C/N/D/L/M) | Length | Dec
+    Keys inside editor:
+        F2 / Enter  = edit current cell
+        Ins         = insert new field row
+        Del         = delete current row
+        Up/Down     = move between rows
+        Tab         = move to next cell
+        F10         = save structure
+        Esc         = cancel
+
+---- TBROWSE ----
+
+    TBROWSE AT row, col SIZE rows, cols [OF alias]
+
+    Opens the full-screen scrollable record browser.  See section 22.
+
+---- SET FILTER ----
+
+    SET FILTER TO [condition]
+
+    All navigation (GO TOP, SKIP, LOCATE, etc.) only visits records
+    matching condition.  SET FILTER TO (no condition) clears the filter.
+
+---- SET DELETED ----
+
+    SET DELETED ON | OFF    // hide/show deleted records (default OFF)
+
+---- SET INDEX ----
+
+    SET INDEX TO indexName
+
+---- SET ORDER ----
+
+    SET ORDER TO n
+
+---- SET RELATION ----
+
+    SET RELATION TO expr INTO alias
+
+================================================================================
+9. STATEMENTS — FILE & MISC
+================================================================================
+
+---- RUN ----
+
+    RUN command           // execute a shell command
+    ! command             // alias for RUN
+
+---- ERASE / DELETE FILE ----
+
+    ERASE filename
+    DELETE FILE filename
+
+---- RENAME ----
+
+    RENAME from TO to
+
+---- SAVE TO ----
+
+    SAVE TO file [ALL | ALL LIKE pat]
+
+    Saves variables to a file.
+
+---- RESTORE FROM ----
+
+    RESTORE FROM file [ADDITIVE]
+
+    Restores variables.  ADDITIVE keeps existing variables.
+
+---- TYPE ----
+
+    TYPE filename         // display a text file on screen
+
+---- DIR ----
+
+    DIR [mask]            // list files
+
+---- KEYBOARD ----
+
+    KEYBOARD string       // stuff keys into the keyboard buffer
+
+---- SCROLL ----
+
+    SCROLL r1, c1, r2, c2, lines
+
+---- REPORT FORM ----
+
+    REPORT FORM file [FOR cond] [WHILE cond] [HEADING text] [TO PRINT] [PLAIN]
+
+---- LABEL FORM ----
+
+    LABEL FORM file [FOR cond] [WHILE cond] [TO PRINT]
+
+---- PROMPT / MENU TO ----
+
+    PROMPT label [MESSAGE msg]  // define a menu item
+    ...
+    MENU TO var                 // display horizontal menu, return choice in var
+
+---- ACHOICE ----
+
+    ACHOICE(top, left, bottom, right, items_array)  // returns chosen index
+
+================================================================================
+10. SET COMMANDS
+================================================================================
+
+    SET EXACT ON | OFF          // exact string comparison (default OFF)
+    SET DELETED ON | OFF        // hide deleted records (default OFF)
+    SET CENTURY ON | OFF        // 4-digit year in dates (default OFF)
+    SET DATEFORMAT TO fmt       // date display format, e.g. "DD/MM/YY"
+    SET DEFAULT TO path         // default data directory
+    SET PATH TO path            // search path
+    SET INDEX TO indexName      // activate index
+    SET ORDER TO n              // active index order
+    SET COLOR TO colorStr       // default screen color
+    SET MESSAGE TO n [CENTER]   // message line row
+    SET TALK ON | OFF           // suppress output (default ON)
+    SET ECHO ON | OFF
+    SET BELL ON | OFF
+    SET CONFIRM ON | OFF
+    SET ESCAPE ON | OFF
+    SET SCOREBOARD ON | OFF
+    SET WRAP ON | OFF
+    SET INTENSITY ON | OFF
+    SET CURSOR ON | OFF
+    SET TYPEAHEAD TO n          // keyboard buffer size
+    SET FILTER TO [condition]   // database filter
+    SET RELATION TO expr INTO alias
+    SET PROCEDURE TO file       // load external procedure file
+    SET PRINTER TO file         // redirect printer output
+    SET FUNCTION n TO string    // assign string to function key
+    SET KEY n TO procName       // assign procedure to key
+
+================================================================================
+11. BUILT-IN FUNCTIONS — STRING
+================================================================================
+
+SUBSTR(str, start [, len])       Extract substring. start is 1-based.
+LEFT(str, n)                     First n characters.
+RIGHT(str, n)                    Last n characters.
+TRIM(str)                        Remove trailing spaces.
+RTRIM(str)                       Alias for TRIM.
+LTRIM(str)                       Remove leading spaces.
+ALLTRIM(str)                     Remove leading and trailing spaces.
+UPPER(str)                       Convert to uppercase.
+LOWER(str)                       Convert to lowercase.
+LEN(str | array)                 Length of string or array.
+STR(n [, width [, dec]])         Convert number to string (right-justified).
+VAL(str)                         Convert string to number.
+REPLICATE(str, n)                Repeat str n times.
+SPACE(n)                         String of n spaces.
+PADL(str, n [, ch])              Left-pad to width n with ch (default space).
+PADR(str, n [, ch])              Right-pad.
+PADC(str, n [, ch])              Centre-pad.
+AT(needle, haystack [, occ])     1-based position of needle; 0 = not found.
+RAT(needle, haystack)            Rightmost position.
+STRTRAN(str, from, to)           Replace all occurrences of from with to.
+CHR(n)                           Character from ASCII code n.
+ASC(str)                         ASCII code of first character.
+TRANSFORM(expr, picture)         Format expr using picture mask.
+STUFF(str, start, nDel, insert)  Delete nDel chars at start, insert string.
+LIKE(pattern, str)               Wildcard match. * = any, ? = one char.
+CDOW(date)                       Day name ("Monday", etc.).
+CMONTH(date)                     Month name ("January", etc.).
+SOUNDEX(str)                     4-character Soundex phonetic code.
+HARDCR(str)                      Returns str unchanged (Linux compatibility).
+
+================================================================================
+12. BUILT-IN FUNCTIONS — NUMERIC & MATH
+================================================================================
+
+INT(n)          Truncate to integer (towards zero).
+ABS(n)          Absolute value.
+MAX(a, b)       Larger of two values.
+MIN(a, b)       Smaller of two values.
+ROUND(n, dec)   Round to dec decimal places.
+MOD(n, m)       Modulo (n mod m).
+SQRT(n)         Square root.
+EXP(n)          e^n.
+LOG(n)          Natural logarithm.
+LOG10(n)        Base-10 logarithm.
+SIGN(n)         -1, 0, or 1.
+PI()            3.14159...
+SIN(n)          Sine (radians).
+COS(n)          Cosine.
+TAN(n)          Tangent.
+ATAN(n)         Arc-tangent.
+CEILING(n)      Smallest integer >= n.
+FLOOR(n)        Largest integer <= n.
+POWER(base, exp) base^exp.
+RANDOM([n])     Random int 0..n-1, or 0.0..1.0 if no argument.
+
+================================================================================
+13. BUILT-IN FUNCTIONS — DATE
+================================================================================
+
+DATE()              Today's date.
+CTOD(str)           String "DD/MM/YYYY" → date.
+DTOC(date)          Date → string "DD/MM/YYYY".
+DTOS(date)          Date → "YYYYMMDD" (for index use).
+STOD(str)           "YYYYMMDD" string → date.
+YEAR(date)          Year as integer.
+MONTH(date)         Month as integer (1-12).
+DAY(date)           Day of month.
+DOW(date)           Day of week (1=Sunday, 7=Saturday).
+CDOW(date)          Day name string.
+CMONTH(date)        Month name string.
+SECONDS()           Seconds elapsed since midnight.
+TIME()              Current time as "HH:MM:SS".
+LUPDATE()           Last update date of current table.
+
+Date arithmetic:
+    DATE() + 30         // 30 days from today
+    date1 - date2       // number of days between dates (integer)
+    date1 - 7           // date 7 days earlier
+
+================================================================================
+14. BUILT-IN FUNCTIONS — ARRAY
+================================================================================
+
+ARRAY(n)                    Create array of n NIL elements.
+AADD(arr, val)              Append val to array; returns val.
+ASIZE(arr, n)               Resize array to n elements; returns arr.
+ASCAN(arr, val [,s[,c]])    Find val in arr; returns 1-based index or 0.
+ADEL(arr, pos)              Delete element at pos (shifts left, last=NIL).
+AFILL(arr, val [,s[,c]])    Fill array elements with val.
+ACOPY(src,dst[,s[,c[,d]]]) Copy elements from src to dst.
+ACLONE(arr)                 Deep copy of array.
+ATAIL(arr)                  Last element.
+AINS(arr, pos)              Insert NIL at pos (shifts right, last element lost).
+ASORT(arr [, start [, count [, block]]])   Sort array in place.
+AEVAL(arr, block [, s[, c]])              Call block for each element.
+LEN(arr)                    Number of elements.
+
+Array indexing is 1-based:  arr[1]  is the first element.
+
+================================================================================
+15. BUILT-IN FUNCTIONS — LOGIC & TYPE
+================================================================================
+
+IIF(cond, trueVal, falseVal)    Inline if.  Alias: IF().
+VALTYPE(val)                    Type string: "C","N","D","L","A","B","U"(nil).
+TYPE(str)                       Same as VALTYPE (simplified).
+EMPTY(val)                      .T. if val is NIL, "", 0, .F., or empty array.
+ISALPHA(str)                    .T. if first char is alphabetic.
+ISDIGIT(str)                    .T. if first char is a digit.
+ISLOWER(str)                    .T. if first char is lowercase.
+ISUPPER(str)                    .T. if first char is uppercase.
+ISCOLOR()                       Always .T. (terminal is colour).
+ISPRINTER()                     Always .F. (no printer on Linux TUI).
+
+================================================================================
+16. BUILT-IN FUNCTIONS — FILE I/O
+================================================================================
+
+Low-level binary file functions:
+
+FOPEN(name [, mode])    Open file; mode: 0=read, 1=write, 2=r+w. Returns handle.
+FCLOSE(handle)          Close file.
+FREAD(handle, n)        Read n bytes as string.
+FWRITE(handle, str)     Write str to file.
+FSEEK(handle, n [, origin])  Seek. origin: 0=start,1=current,2=end.
+FREADSTR(handle, n)     Read n bytes as string (alias).
+FILE(name)              .T. if file exists.
+FERASE(name)            Delete file. Returns 0 on success.
+FRENAME(from, to)       Rename file. Returns 0 on success.
+
+High-level text memo functions:
+
+MEMOREAD(filename)      Read entire file into a string. "" on error.
+MEMOWRIT(filename, str) Write str to file. Returns .T. on success.
+
+Directory:
+
+GETENV(name)            Value of environment variable.
+CURDIR()                Current working directory string.
+ADIR([mask])            Count files matching mask.
+DIRECTORY([mask])       Array of filenames matching mask.
+
+================================================================================
+17. BUILT-IN FUNCTIONS — DATABASE
+================================================================================
+
+Navigation / state:
+
+BOF()           .T. if at beginning of file (before first record).
+EOF()           .T. if at end of file (after last record).
+FOUND()         .T. if last SEEK or LOCATE succeeded.
+RECNO()         Current record number (1-based).
+RECCOUNT()      Total number of records (including deleted).
+LASTREC()       Alias for RECCOUNT().
+DELETED()       .T. if current record is marked for deletion.
+USED()          .T. if a table is open in the current work area.
+
+Field info:
+
+FCOUNT()        Number of fields in current table.
+FIELDNAME(n)    Name of field n (1-based).
+FIELDPOS(name)  Position of field by name (1-based).
+FIELDTYPE(n)    Type character of field n ("C","N","D","L","M").
+FIELDLEN(n)     Length of field n.
+FIELDDEC(n)     Decimal places of field n.
+FIELDGET(n)     Value of field n (1-based).
+FIELDPUT(n,val) Set value of field n.
+
+Index info:
+
+INDEXKEY(n)     Key expression of index n (0 = active index).
+INDEXORD()      Order number of current active index.
+
+Structure:
+
+DBSTRUCT()      Array of field-definition sub-arrays:
+                  {name, typeChar, length, dec}
+DBCREATE(name, struct_array)   Create table from structure array.
+
+Evaluation / navigation:
+
+DBEVAL(block [, forBlock [, whileBlock [, next [, rec [, rest]]]]])
+                Execute block for each record.
+DBSKIP([n])     Skip n records. Default 1.
+DBSEEK(key [, soft])  Seek key in active index.
+DBGOTO(n)       Go to record n.
+DBGOTOP()       Go to first record.
+DBGOBOTTOM()    Go to last record.
+DBAPPEND()      Append blank record.
+DBDELETE()      Mark current record deleted.
+DBRECALL()      Unmark current record.
+DBCLOSEALL()    Close all work areas.
+
+State:
+
+ALIAS([n])      Alias name of work area n (default = current).
+SELECT([alias]) Work area number of alias.
+DBFILTER()      Current SET FILTER expression as string.
+UPDATED()       .T. if last READ accepted changes.
+LUPDATE()       Date of last table modification.
+RECSIZE()       Record size in bytes (approximate).
+
+================================================================================
+18. BUILT-IN FUNCTIONS — SYSTEM / TUI
+================================================================================
+
+MAXROW()        Highest row number on screen (rows - 1).
+MAXCOL()        Highest column number on screen (cols - 1).
+ROW()           Current cursor row.
+COL()           Current cursor column.
+SETPOS(r, c)    Move cursor to row r, col c.
+SETCURSOR(n)    0 = hide cursor, 1 = show cursor.
+SETCOLOR([str]) Set/query screen color.  Format: "fg/bg" e.g. "W/N", "N/W".
+
+INKEY([wait])   Read a key. wait=.T. blocks; wait=.F. returns immediately.
+LASTKEY()       Code of last key pressed.
+NEXTKEY()       Code of next key in buffer (consumes it).
+
+ALERT(msg [, buttons])
+                Modal dialog box with message and button choices.
+                Returns 1-based button number (1 if Esc pressed).
+                Example: ALERT("Delete?", {"Yes","No"})
+
+ACHOICE(top, left, bottom, right, itemsArray)
+                Scrollable pick list.  Returns 1-based index or 0.
+
+MEMOEDIT(str [, ...])
+                Opens the system $VISUAL/$EDITOR with str in a temp file.
+                Suspends TUI, lets user edit, resumes TUI.
+                Returns the edited string.
+
+SAVESCREEN([r1,c1,r2,c2])   Save screen region to buffer. Returns handle.
+RESTORESCREEN(handle)        Restore previously saved screen.
+
+VERSION()       "NimBase 0.1.0"
+OS()            "GNU+Linux"
+PCOUNT()        Number of arguments passed to current procedure.
+PARAM(n)        n-th command-line argument string (from command line after .prg).
+PROCNAME()      Name of current executing procedure.
+
+================================================================================
+19. BUILT-IN FUNCTIONS — MEMO
+================================================================================
+
+MEMOREAD(filename)          Read a file into a string.
+MEMOWRIT(filename, str)     Write string to file.
+MEMOEDIT(str)               Open system editor to edit str. Returns result.
+MEMOLINE(str, lineLen, n)   n-th line of memo when word-wrapped at lineLen.
+MLCOUNT(str, lineLen)       Number of lines when word-wrapped at lineLen.
+HARDCR(str)                 Returns str (Linux compatibility stub).
+
+Memo fields (type M) in tables are edited via the system $VISUAL or $EDITOR
+when pressing F2 in the TBROWSE widget on a memo column.
+
+================================================================================
+20. OPERATORS
+================================================================================
+
+Arithmetic:
+    +   addition (also string concatenation)
+    -   subtraction; or string trim-concat (right-trim left before concat)
+    *   multiplication
+    /   division
+    ^   exponentiation
+
+Comparison:
+    =   equal (soft: string prefix match when SET EXACT OFF)
+    ==  exact equal
+    <>  not equal  (also !=)
+    <   less than
+    >   greater than
+    <=  less or equal
+    >=  greater or equal
+
+Logical:
+    .AND.   logical and
+    .OR.    logical or
+    .NOT.   logical not  (also !)
+
+Assignment:
+    :=  assignment (always)
+    =   assignment in declaration / statement context
+
+String operators:
+    +   concatenate (same as +)
+    -   right-trim left string, then concatenate
+
+Macro:
+    &varName    Evaluate variable as an expression.
+                Example:  cField := "LASTNAME"
+                          ? &cField      // same as ? LASTNAME
+
+Alias field access:
+    alias->fieldName    Access field in a specific work area.
+                        Example:  CUST->LASTNAME
+
+================================================================================
+21. PICTURE MASKS
+================================================================================
+
+Used in GET ... PICTURE and SAY ... PICTURE to control input/display format.
+
+Function characters (@ prefix):
+    @!      Convert all input to uppercase.
+    @A      Alphabetic only.
+    @B      Left-justify numeric display (SAY only).
+    @C      Show CR suffix for positive numbers.
+    @D      Use SET DATEFORMAT for dates.
+    @E      European date format.
+    @K      Clear field on first keystroke.
+    @R      Display mask characters but don't store them.
+    @S n    Horizontal scroll width n.
+    @X      Show DB suffix for negative numbers.
+    @Z      Display zero as blank.
+    @(      Enclose negative numbers in parentheses.
+
+Template characters:
+    9   Digit only.
+    A   Alphabetic only.
+    L   Logical (.T./.F.).
+    N   Alphanumeric.
+    X   Any character.
+    !   Uppercase conversion.
+    #   Digit, space, or sign.
+
+Examples:
+    PICTURE "!XXXXXXXXXXXXXXXXX"    // uppercase first char, any remainder
+    PICTURE "(999) 999-9999"        // phone number with literals
+    PICTURE "99/99/9999"            // date entry
+    PICTURE "999,999.99"            // numeric with literals
+
+================================================================================
+22. TBROWSE WIDGET
+================================================================================
+
+    TBROWSE AT row, col SIZE rows, cols [OF alias]
+
+Opens a scrollable table browser at the given position.
+
+Keys:
+    Up / Down       Move one row
+    PgUp / PgDn     Move one page
+    Home / End      First / last record
+    Left / Right    Scroll columns
+    F2              Edit current record inline
+    Enter           Select record and return
+    Esc             Exit browser (returns -1)
+
+Status bar shows:  Rec n/total  (↑↓ PgUp PgDn ←→  F2=Edit  Esc=Exit)
+
+F2 edit behaviour:
+- For normal fields: inline GET editing of all visible columns.
+- For memo (M) fields: suspends TUI, opens $VISUAL/$EDITOR with field content,
+  resumes TUI, saves changes back to the record.
+
+Columns are auto-detected from the work area field definitions.
+Column width = max(field name length, 14).
+
+================================================================================
+23. MEMO FIELDS
+================================================================================
+
+Field type M (Memo) stores long text in the SQLite table as TEXT.
+
+In CREATE / MODIFY STRUCTURE:
+    Type = M   (auto-sets length=10, dec=0)
+
+In TBROWSE (F2 on memo column):
+    1. TUI is suspended (terminal restored to normal).
+    2. Content written to a temp file.
+    3. $VISUAL (or $EDITOR, or nano) is launched.
+    4. On editor exit, TUI is re-initialised.
+    5. Changed content saved back to the record.
+
+MEMOEDIT(str):
+    Same approach — use for displaying/editing arbitrary text.
+
+MEMOLINE(memo, lineLen, n):
+    Returns the n-th line (1-based) of memo text word-wrapped at lineLen.
+
+MLCOUNT(memo, lineLen):
+    Total number of wrapped lines.
+
+================================================================================
+24. ERROR HANDLING (BEGIN SEQUENCE)
+================================================================================
+
+    BEGIN SEQUENCE
+      // code that might raise an error
+      SEEK &cKey
+      REPLACE amount WITH amount + 100
+    RECOVER USING oErr
+      ? "Error: " + oErr   // oErr is the error message string
+    END SEQUENCE
+
+    BEGIN SEQUENCE
+      riskCode()
+    RECOVER
+      // no variable — just catch and continue
+    END
+
+If no error occurs, the RECOVER block is skipped.
+Errors inside BEGIN SEQUENCE do not crash the program.
+
+oErr is currently a string (the error message).
+
+================================================================================
+25. CODEBLOCKS
+================================================================================
+
+Codeblocks are first-class anonymous functions:
+
+    { |param1, param2| expr }      // with parameters
+    { || expr }                    // no parameters
+
+Usage:
+    LOCAL bAdd := { |a, b| a + b }
+    ? EVAL(bAdd, 3, 4)             // prints 7
+
+    ASORT(arr, { |a, b| a < b })   // sort ascending
+    AEVAL(arr, { |x| ? x })        // print each element
+    DBEVAL({ || REPLACE qty WITH qty + 1 })   // update all records
+
+    Eval explicitly:  EVAL(block, arg1, arg2)
+    Codeblocks close over LOCAL variables in their defining scope.
+
+================================================================================
+26. DATABASE FILE FORMAT
+================================================================================
+
+NimBase uses SQLite as the underlying storage:
+    - One .sqlite file per table (e.g. customers.sqlite)
+    - Located in the data directory (SET DEFAULT TO path, or -d flag)
+    - Table name = filename without .sqlite, lowercased
+
+Field types map to SQLite column types:
+    C (Character)  → TEXT
+    N (Numeric)    → REAL
+    D (Date)       → TEXT  (stored as "YYYY-MM-DD")
+    L (Logical)    → INTEGER (0 or 1)
+    M (Memo)       → TEXT
+
+Record deletion:
+    A __deleted__ INTEGER column is added automatically.
+    PACK removes rows where __deleted__ = 1.
+
+Indexes:
+    Stored as SQLite indexes (CREATE INDEX).
+    INDEX ON expr TO name creates a computed/expression index where supported.
+
+COPY TO without DELIMITED/SDF creates a new SQLite file.
+COPY TO ... DELIMITED writes a CSV file.
+COPY TO ... SDF writes fixed-width records.
+
+================================================================================
+27. EXAMPLES
+================================================================================
+
+---- Hello World ----
+
+    ? "Hello from NimBase!"
+    WAIT ""
+
+---- Open and browse a table ----
+
+    USE customers
+    GO TOP
+    TBROWSE AT 2, 0 SIZE 20, 79 OF customers
+    CLOSE DATABASES
+
+---- Add a record with a form ----
+
+    USE contacts
+    APPEND BLANK
+
+    LOCAL cName := SPACE(30)
+    LOCAL dBorn := DATE()
+
+    @ 5, 10 SAY "Name : " GET cName PICTURE "!XXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+    @ 6, 10 SAY "Born : " GET dBorn
+    READ
+
+    IF UPDATED()
+      REPLACE name WITH ALLTRIM(cName), born WITH dBorn
+    ELSE
+      DELETE
+      PACK
+    ENDIF
+    CLOSE DATABASES
+
+---- Filter and count records ----
+
+    USE orders
+    SET FILTER TO amount > 1000
+    COUNT TO nBig
+    ? "Orders over 1000: " + STR(nBig)
+
+    SUM amount TO nTotal FOR amount > 0
+    AVERAGE amount TO nAvg FOR amount > 0
+    ? "Total: " + STR(nTotal, 12, 2)
+    ? "Average: " + STR(nAvg, 10, 2)
+    CLOSE
+
+---- Date arithmetic ----
+
+    LOCAL dToday := DATE()
+    LOCAL dNext  := dToday + 30
+    LOCAL nDays  := dNext - dToday
+    ? DTOC(dToday) + " + 30 days = " + DTOC(dNext)
+    ? "Days between: " + STR(nDays)
+
+---- Macro expansion ----
+
+    LOCAL cField := "LASTNAME"
+    USE customers
+    ? &cField           // displays value of LASTNAME field
+    SEEK &cField        // seek using field value as key
+
+    LOCAL cExpr := "YEAR(DATE()) > 2024"
+    IF &cExpr
+      ? "It's the future"
+    ENDIF
+
+---- Default parameters ----
+
+    FUNCTION Greet(cName, cTitle)
+      DEFAULT cName  TO "World"
+      DEFAULT cTitle TO "Hello"
+      ? cTitle + ", " + cName + "!"
+    RETURN NIL
+
+---- Codeblock example ----
+
+    LOCAL arr := {3, 1, 4, 1, 5, 9, 2, 6}
+    ASORT(arr, {|a, b| a < b})
+    AEVAL(arr, {|x| ? x})
+
+---- ALERT dialog ----
+
+    LOCAL n := ALERT("Save changes?", {"Yes", "No", "Cancel"})
+    IF n == 1
+      // save
+    ELSEIF n == 2
+      // discard
+    ELSE
+      // cancel
+    ENDIF
+
+---- Memo field editing ----
+
+    USE articles
+    // Launch system editor for memo field:
+    LOCAL cText := MEMOEDIT(notes)
+    IF cText != notes
+      REPLACE notes WITH cText
+    ENDIF
+
+---- External file call ----
+
+    DO utils.prg          // load and run utils.prg
+    DO PrintReport WITH "Q1"  // call procedure from utils.prg
+
+---- COPY TO CSV ----
+
+    USE customers
+    COPY TO customers.csv FIELDS lastname, firstname, email DELIMITED
+    ? "Exported to customers.csv"
+
+================================================================================
+END OF MANUAL
+================================================================================
